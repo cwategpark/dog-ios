@@ -1,14 +1,21 @@
 import SwiftUI
 
 struct MobileAccountView: View {
+    private static let websiteURL = URL(string: "https://shop.wagelpaw.com/")!
+    private static let productStoriesURL = websiteURL.appending(path: "pages/product-stories")
+
     @EnvironmentObject private var store: MobileAppStore
     @Environment(\.pawly) private var theme
+    @Environment(\.openURL) private var openURL
     @State private var error: String?
     @State private var signingOut = false
     @State private var showSignout = false
     @State private var showSocialEditor = false
     @State private var syncing = false
     @State private var synced = false
+    @State private var checkingStories = false
+    @State private var showStoriesAlert = false
+    @State private var storiesMessage = ""
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
@@ -64,6 +71,25 @@ struct MobileAccountView: View {
                         }.foregroundStyle(theme.ink)
                     }
                 }.buttonStyle(.plain).accessibilityIdentifier("websiteLogistics")
+                Button {
+                    Task { await openProductStories() }
+                } label: {
+                    MobileCard {
+                        HStack(spacing: 14) {
+                            Image(systemName: "book").font(.title2).accessibilityHidden(true)
+                            Text("商品故事").font(.headline)
+                            Spacer(minLength: 0)
+                            if checkingStories {
+                                ProgressView().accessibilityLabel("正在检查商品故事")
+                            } else {
+                                Image(systemName: "arrow.up.right").accessibilityHidden(true)
+                            }
+                        }.foregroundStyle(theme.ink)
+                    }
+                }
+                .buttonStyle(.plain)
+                .disabled(checkingStories)
+                .accessibilityIdentifier("websiteProductStories")
                 NavigationLink { MobileBlocksView() } label: {
                     MobileCard {
                         HStack {
@@ -91,7 +117,58 @@ struct MobileAccountView: View {
             .confirmationDialog("退出后，此设备将清除当前账号的登录状态和作品预览。", isPresented: $showSignout) {
                 Button("退出登录", role: .destructive) { Task { signingOut = true; await store.logout(); signingOut = false } }.accessibilityIdentifier("confirmLogout")
             }
+            .alert("商品故事", isPresented: $showStoriesAlert) {
+                Button("打开 Wagelpaw 官网") { openURL(Self.websiteURL) }
+                Button("关闭", role: .cancel) {}
+            } message: {
+                Text(storiesMessage)
+            }
     }
+
+    private func openProductStories() async {
+        guard !checkingStories else { return }
+        checkingStories = true
+        defer { checkingStories = false }
+
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpShouldSetCookies = false
+        configuration.httpCookieStorage = nil
+        configuration.urlCredentialStorage = nil
+        configuration.timeoutIntervalForRequest = 6
+        configuration.timeoutIntervalForResource = 8
+        let session = URLSession(configuration: configuration)
+        defer { session.finishTasksAndInvalidate() }
+
+        var request = URLRequest(url: Self.productStoriesURL, cachePolicy: .reloadIgnoringLocalCacheData)
+        request.httpMethod = "HEAD"
+        let unavailable = "暂时无法打开商品故事，请稍后重试。"
+        do {
+            let (_, response) = try await session.data(for: request)
+            if let response = response as? HTTPURLResponse, response.url == Self.productStoriesURL {
+                if response.statusCode == 200, response.mimeType == "text/html" {
+                    openURL(Self.productStoriesURL) { accepted in
+                        if !accepted { showStoriesMessage(unavailable) }
+                    }
+                    return
+                }
+                if response.statusCode == 404 {
+                    showStoriesMessage("商品故事尚未上线。")
+                    return
+                }
+            }
+        } catch is CancellationError {
+            return
+        } catch {
+            if Task.isCancelled { return }
+        }
+        showStoriesMessage(unavailable)
+    }
+
+    private func showStoriesMessage(_ message: String) {
+        storiesMessage = message
+        showStoriesAlert = true
+    }
+
     private func sync() async {
         syncing = true; synced = false; error = nil
         defer { syncing = false }
