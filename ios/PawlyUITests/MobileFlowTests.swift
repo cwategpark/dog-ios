@@ -54,15 +54,7 @@ final class MobileFlowTests: XCTestCase {
         app.launchEnvironment["DOGIOS_API_BASE_URL"] = "http://127.0.0.1:18788"
         app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-ui-test-reset-session"]
         app.launch()
-        let email = app.textFields["emailInput"]
-        XCTAssertTrue(email.waitForExistence(timeout: 10))
-        email.tap(); email.typeText("ios-ui-owner@example.test")
-        app.buttons["sendCode"].tap()
-        let verify = app.buttons["verifyLogin"]
-        XCTAssertTrue(verify.waitForExistence(timeout: 20))
-        XCTAssertTrue(verify.isEnabled, "Development challenge should prefill the server dev_code; no token injection")
-        verify.tap()
-        XCTAssertTrue(app.tabBars.buttons["宠物"].waitForExistence(timeout: 20))
+        login("ios-ui-owner@example.test", in: app)
         let modelReady = app.staticTexts["modelReady"].waitForExistence(timeout: 30)
         capture("00-model-status")
         continueAfterFailure = true
@@ -105,6 +97,7 @@ final class MobileFlowTests: XCTestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap()
         app.tabBars.buttons["我的"].tap()
         XCTAssertTrue(app.staticTexts["userIdentifier"].waitForExistence(timeout: 15))
+        let firstUserID = app.staticTexts["userIdentifier"].label
         capture("07-account")
         let logout = app.buttons["logout"]
         reveal(logout, in: app)
@@ -114,6 +107,28 @@ final class MobileFlowTests: XCTestCase {
         XCTAssertTrue(app.textFields["emailInput"].waitForExistence(timeout: 15))
         XCTAssertFalse(app.images["privateAssetImage"].exists)
         capture("08-logged-out")
+
+        login("ios-data-b@example.test", in: app)
+        let emptyAlbum = app.staticTexts["暂无已保存的作品"]
+        reveal(emptyAlbum, in: app)
+        XCTAssertTrue(emptyAlbum.exists)
+        XCTAssertFalse(asset.exists, "The previous account's private photo must be cleared")
+        app.tabBars.buttons["我的"].tap()
+        let otherID = app.staticTexts["userIdentifier"]
+        XCTAssertTrue(otherID.waitForExistence(timeout: 10))
+        XCTAssertNotEqual(firstUserID, otherID.label)
+    }
+
+    @MainActor private func login(_ address: String, in app: XCUIApplication) {
+        let email = app.textFields["emailInput"]
+        XCTAssertTrue(email.waitForExistence(timeout: 10))
+        email.tap(); email.typeText(address)
+        app.buttons["sendCode"].tap()
+        let verify = app.buttons["verifyLogin"]
+        XCTAssertTrue(verify.waitForExistence(timeout: 20))
+        XCTAssertTrue(verify.isEnabled, "The isolated backend supplies a test verification code")
+        verify.tap()
+        XCTAssertTrue(app.tabBars.buttons["宠物"].waitForExistence(timeout: 20))
     }
 
     @MainActor private func completeProfile(in app: XCUIApplication) {
