@@ -28,6 +28,11 @@ final class PetModelCanonicalTests: XCTestCase {
     private func exerciseSavedModel(title: String, prefix: String) throws {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-test-token-fixture"]
+        if let origin = ProcessInfo.processInfo.environment["DOGIOS_CANONICAL_UI_ORIGIN"] {
+            let url = try XCTUnwrap(URL(string: origin))
+            XCTAssertEqual(url.host, "127.0.0.1")
+            app.launchEnvironment["DOGIOS_API_BASE_URL"] = origin
+        }
         if let path = ProcessInfo.processInfo.environment["DOGIOS_UI_TEST_TOKEN_FIXTURE_PATH"] {
             app.launchEnvironment["DOGIOS_UI_TEST_TOKEN_FIXTURE_PATH"] = path
         }
