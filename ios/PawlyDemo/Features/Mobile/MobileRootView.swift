@@ -9,8 +9,7 @@ struct MobileRootView: View {
         Group {
             if store.starting {
                 VStack(spacing: 20) {
-                    Image(systemName: "pawprint.fill").font(.system(size: 48)).foregroundStyle(theme.primary)
-                    Text("Pawly").font(.largeTitle.bold())
+                    Text("wagelpaw").font(.system(.largeTitle, design: .serif, weight: .semibold))
                     ProgressView("正在打开你和它的小家")
                 }.frame(maxWidth: .infinity, maxHeight: .infinity).background(theme.background)
             } else if let error = store.startupError {
@@ -23,39 +22,45 @@ struct MobileRootView: View {
                     }
                 }
             } else if store.me != nil {
-                if store.needsSocialProfile {
-                    SocialProfileGateView()
-                } else {
-                    MobileTabs().id(store.sessionID)
-                }
+                MobileTabs().id(store.sessionID)
             } else {
                 MobileLoginView()
             }
         }
         .environment(\.pawly, theme)
         .foregroundStyle(theme.ink)
-        .tint(MobileStyle.action)
+        .tint(theme.primary)
         .task { await store.bootstrap() }
     }
 }
 
 struct MobileTabs: View {
+    @EnvironmentObject private var store: MobileAppStore
+
     var body: some View {
         TabView {
             NavigationStack { PetSpaceView() }
                 .tabItem { Label("宠物", systemImage: "pawprint.fill") }.accessibilityIdentifier("petTab")
-            NavigationStack { NearbyPetsView() }
+            NavigationStack { OrderLogisticsView() }
+                .tabItem { Label("订单", systemImage: "shippingbox") }.accessibilityIdentifier("ordersTab")
+            NavigationStack {
+                if store.needsSocialProfile { SocialProfileGateView() } else { NearbyPetsView() }
+            }
                 .tabItem { Label("附近", systemImage: "map.fill") }.accessibilityIdentifier("nearbyTab")
-            NavigationStack { PetContactsView() }
+            NavigationStack {
+                if store.needsSocialProfile { SocialProfileGateView() } else { PetContactsView() }
+            }
                 .tabItem { Label("消息", systemImage: "bubble.left.and.bubble.right.fill") }.accessibilityIdentifier("messagesTab")
             NavigationStack { MobileAccountView() }
                 .tabItem { Label("我的", systemImage: "person.crop.circle") }.accessibilityIdentifier("accountTab")
+        }.task {
+            if store.socialProfile == nil { await store.loadSocialProfile() }
         }
     }
 }
 
 enum MobileStyle {
-    static let action = Color.hex("#B9431F")
+    static let action = Color.hex("#53684B")
 }
 
 struct MobileCard<Content: View>: View {
@@ -135,19 +140,21 @@ struct MobileLoginView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
-                HStack(spacing: 10) {
-                    Image("BrandIcon").resizable().scaledToFit().frame(width: 42, height: 42).clipShape(RoundedRectangle(cornerRadius: 12))
-                    Text("Pawly").font(.title2.bold())
-                }.padding(.top, 32)
+                Text("wagelpaw")
+                    .font(.system(.largeTitle, design: .serif, weight: .semibold))
+                    .foregroundStyle(theme.ink)
+                    .padding(.top, 32)
+                    .accessibilityLabel("Wagelpaw")
+                Divider().overlay(theme.border)
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("把它的小世界，\n带在身边。").font(.largeTitle.bold()).fixedSize(horizontal: false, vertical: true)
-                    Text("用网站账号邮箱登录，查看宠物名字、上传照片、模型与商品物流。")
+                    Text("登录你的账号").font(.title.bold()).accessibilityAddTraits(.isHeader)
+                    Text("使用在 Wagelpaw 网站下单或保存宠物模型时的邮箱。")
                         .foregroundStyle(theme.muted)
                 }
                 MobileCard {
                     VStack(alignment: .leading, spacing: 16) {
                         if challenge == nil {
-                            Text("你的邮箱").font(.headline)
+                            Text("网站账号邮箱").font(.headline)
                             TextField("name@example.com", text: $email)
                                 .textContentType(.emailAddress).keyboardType(.emailAddress)
                                 .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -184,10 +191,6 @@ struct MobileLoginView: View {
                         MobileErrorText(text: error)
                     }
                 }
-                Label("同一邮箱，一个专属身份。", systemImage: "checkmark.shield")
-                    .font(.callout).foregroundStyle(theme.muted)
-                Text("网站作品需先在网站验证邮箱并保存到此账号，之后即可在这里同步。")
-                    .font(.footnote).foregroundStyle(theme.muted)
             }.padding(24).frame(maxWidth: 560)
                 .frame(maxWidth: .infinity)
         }.background(theme.background).scrollDismissesKeyboard(.interactively)

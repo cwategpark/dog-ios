@@ -18,8 +18,15 @@ final class WebsiteAccountSyncTests: XCTestCase {
     func testNormalLogisticsShowsWebsiteOrderAndBothShipmentsWithoutShopping() throws {
         let app = try launchFixture("normal")
         try openLogistics(app)
+        let entry = element("logisticsOrder", in: app)
+        XCTAssertTrue(entry.waitForExistence(timeout: 15))
+        XCTAssertFalse(element("websiteCustomerAccount", in: app).exists)
+        capture("website-orders-list")
+        entry.tap()
+        XCTAssertTrue(app.navigationBars["订单详情"].waitForExistence(timeout: 10))
         let order = app.staticTexts["订单 #FIXTURE-1001"]
         XCTAssertTrue(order.waitForExistence(timeout: 15))
+        capture("website-order-detail")
         XCTAssertTrue(app.staticTexts["部分商品已发货"].exists)
         XCTAssertTrue(app.descendants(matching: .any)
             .matching(NSPredicate(format: "label CONTAINS %@", "隔离测试宠物玩具")).firstMatch.exists)
@@ -37,10 +44,10 @@ final class WebsiteAccountSyncTests: XCTestCase {
     func testEmptyLogisticsIsDistinctFromUnavailable() throws {
         let app = try launchFixture("empty")
         try openLogistics(app)
-        XCTAssertTrue(app.staticTexts["暂无商品物流"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["暂无网站订单"].waitForExistence(timeout: 15))
         XCTAssertTrue(element("logisticsEmpty", in: app).exists)
         XCTAssertFalse(element("logisticsUnavailable", in: app).exists)
-        XCTAssertFalse(app.staticTexts["物流暂时无法同步"].exists)
+        XCTAssertFalse(app.staticTexts["订单暂时无法同步"].exists)
         XCTAssertFalse(element("logisticsOrder", in: app).exists)
         assertNoShopping(in: app)
         capture("synthetic-website-logistics-empty")
@@ -49,14 +56,31 @@ final class WebsiteAccountSyncTests: XCTestCase {
     func testUnconfiguredLogisticsShowsUnavailableAndNeverEmptyHistory() throws {
         let app = try launchFixture("unavailable")
         try openLogistics(app)
-        XCTAssertTrue(app.staticTexts["物流暂时无法同步"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["订单暂时无法同步"].waitForExistence(timeout: 15))
         XCTAssertTrue(element("logisticsUnavailable", in: app).exists)
         XCTAssertFalse(element("logisticsEmpty", in: app).exists)
-        XCTAssertFalse(app.staticTexts["暂无商品物流"].exists)
+        XCTAssertFalse(app.staticTexts["暂无网站订单"].exists)
         XCTAssertFalse(element("logisticsOrder", in: app).exists)
         XCTAssertTrue(app.buttons["重试"].exists)
+        XCTAssertTrue(element("websiteCustomerAccount", in: app).exists)
         assertNoShopping(in: app)
         capture("synthetic-website-logistics-unavailable")
+    }
+
+    func testWebsiteStudioOpensAndReturnsToPetProfile() throws {
+        let app = try launchFixture("normal")
+        let studio = app.buttons["websitePetStudio"]
+        reveal(studio, in: app)
+        XCTAssertTrue(studio.isHittable)
+        studio.tap()
+        let done = app.buttons.matching(NSPredicate(
+            format: "label IN %@ OR identifier == %@",
+            ["Done", "完成", "Close", "关闭"], "Done"
+        )).firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 15))
+        done.tap()
+        XCTAssertTrue(app.tabBars.buttons["订单"].waitForExistence(timeout: 10))
+        XCTAssertTrue(studio.exists)
     }
 
     func testPetNamesUploadedPhotoAndTextGeneratedModelStayInAccount() throws {
@@ -69,6 +93,7 @@ final class WebsiteAccountSyncTests: XCTestCase {
         XCTAssertTrue(firstPet.waitForExistence(timeout: 15))
         XCTAssertTrue(firstPet.label.contains("团子"))
         XCTAssertTrue(secondPet.label.contains("麻薯"))
+        capture("website-pet-profile")
         XCTAssertTrue(app.staticTexts["专属宠物模型"].firstMatch.waitForExistence(timeout: 20),
                       "text-generated models must receive the personal-model title")
         let photoID = "asset-image-" + String(repeating: "1", count: 32)
@@ -103,9 +128,10 @@ final class WebsiteAccountSyncTests: XCTestCase {
         let modelID = "asset-model-" + String(repeating: "2", count: 32)
         let preview = app.buttons[previewID].firstMatch
         let previewFilter = app.segmentedControls.buttons["预览图片"].firstMatch
-        reveal(previewFilter, in: app)
+        reveal(preview, in: app)
+        XCTAssertTrue(preview.isHittable, "Saved website previews must be visible in All")
+        for _ in 0..<6 where !previewFilter.isHittable { app.swipeDown() }
         XCTAssertTrue(previewFilter.isHittable)
-        XCTAssertTrue(preview.waitForExistence(timeout: 10), "Saved website previews must be visible in All")
         previewFilter.tap()
         XCTAssertTrue(preview.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons[photoID].exists)
@@ -127,14 +153,17 @@ final class WebsiteAccountSyncTests: XCTestCase {
             "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
             "-AppleInterfaceStyle", "Dark"
         ])
-        try openLogistics(app)
-        XCTAssertTrue(app.staticTexts["订单 #FIXTURE-1001"].waitForExistence(timeout: 15))
+        app.tabBars.buttons["我的"].tap()
+        let entry = element("websiteLogistics", in: app)
+        reveal(entry, in: app)
+        entry.tap()
+        XCTAssertTrue(element("logisticsOrder", in: app).waitForExistence(timeout: 15))
         capture("synthetic-logistics-dark-accessibility-xxxl")
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
-        XCTAssertTrue(app.navigationBars["商品物流"].exists)
+        XCTAssertTrue(app.navigationBars["我的订单"].exists)
         capture("synthetic-logistics-requested-landscape")
-        let back = app.navigationBars["商品物流"].buttons.element(boundBy: 0)
+        let back = app.navigationBars["我的订单"].buttons.element(boundBy: 0)
         XCTAssertTrue(back.isHittable)
         back.tap()
         XCTAssertTrue(app.navigationBars["我的"].waitForExistence(timeout: 10))
@@ -157,13 +186,10 @@ final class WebsiteAccountSyncTests: XCTestCase {
     }
 
     private func openLogistics(_ app: XCUIApplication) throws {
-        app.tabBars.buttons["我的"].tap()
-        let entry = element("websiteLogistics", in: app)
-        XCTAssertTrue(entry.waitForExistence(timeout: 10))
-        reveal(entry, in: app)
-        XCTAssertTrue(entry.isHittable)
-        entry.tap()
-        XCTAssertTrue(app.navigationBars["商品物流"].waitForExistence(timeout: 10))
+        let tab = app.tabBars.buttons["订单"]
+        XCTAssertTrue(tab.waitForExistence(timeout: 10))
+        tab.tap()
+        XCTAssertTrue(app.navigationBars["我的订单"].waitForExistence(timeout: 10))
     }
 
     private func element(_ identifier: String, in app: XCUIApplication) -> XCUIElement {

@@ -5,6 +5,7 @@ final class MobileFlowTests: XCTestCase {
     func testRealBackendFlow() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
+        app.launchEnvironment["DOGIOS_API_BASE_URL"] = "http://127.0.0.1:18766"
         app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-ui-test-reset-session"]
         app.launch()
         let email = app.textFields["emailInput"]

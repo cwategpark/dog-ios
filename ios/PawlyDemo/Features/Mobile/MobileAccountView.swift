@@ -45,9 +45,7 @@ struct MobileAccountView: View {
                 }
                 MobileCard {
                     VStack(alignment: .leading, spacing: 14) {
-                        Label("网站作品同步", systemImage: "arrow.triangle.2.circlepath").font(.headline)
-                        Text("在宠物页查看此账号的宠物名字、上传照片和模型。商品物流可在下方单独查看。")
-                            .foregroundStyle(theme.muted)
+                        Label("网站账号同步", systemImage: "arrow.triangle.2.circlepath").font(.headline)
                         Button { Task { await sync() } } label: {
                             HStack {
                                 if syncing { ProgressView() }
@@ -63,8 +61,8 @@ struct MobileAccountView: View {
                         HStack(spacing: 14) {
                             Image(systemName: "shippingbox").font(.title2).accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 6) {
-                                Text("商品物流").font(.headline)
-                                Text("查看网站订单的发货与配送信息").font(.callout).foregroundStyle(theme.muted)
+                                Text("网站订单").font(.headline)
+                                Text("商品明细、包裹与物流").font(.callout).foregroundStyle(theme.muted)
                             }
                             Spacer(minLength: 0)
                             Image(systemName: "chevron.right").accessibilityHidden(true)

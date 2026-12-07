@@ -72,7 +72,7 @@ struct SocialProfileCompletionView: View {
                 }
                 Text(editing
                      ? "这些资料会展示给附近宠友；不会公开你的邮箱或私有宠物照片。"
-                     : "登录已成功。填写一个公开昵称并明确选择头像后，即可进入宠物、附近和消息。")
+                     : "选择公开昵称和头像后，即可查看附近宠友和消息。")
                     .font(.callout).foregroundStyle(theme.muted)
 
                 HStack(spacing: 16) {

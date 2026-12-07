@@ -42,31 +42,31 @@ struct PawlyTheme {
     }
 
     static let fallbackLight = PawlyTheme(
-        background: Color.hex( "#FBF6EE"),
+        background: Color.hex( "#FAF8F4"),
         surface: Color.hex( "#FFFFFF"),
-        surfaceAlt: Color.hex( "#F4EADC"),
-        ink: Color.hex( "#241F1A"),
-        muted: Color.hex( "#7B6F63"),
-        primary: Color.hex( "#F26B3A"),
-        primarySoft: Color.hex( "#FFE3D6"),
-        accent: Color.hex( "#7FA96A"),
-        accentSoft: Color.hex( "#E4EFD9"),
-        border: Color.hex( "#EADFD2"),
+        surfaceAlt: Color.hex( "#EFEEE8"),
+        ink: Color.hex( "#263A30"),
+        muted: Color.hex( "#626C61"),
+        primary: Color.hex( "#53684B"),
+        primarySoft: Color.hex( "#E4EBDF"),
+        accent: Color.hex( "#67775B"),
+        accentSoft: Color.hex( "#E8ECDD"),
+        border: Color.hex( "#D9DED5"),
         danger: Color.hex( "#C44536"),
         success: Color.hex( "#4F8A5B")
     )
 
     static let fallbackDark = PawlyTheme(
-        background: Color.hex( "#171411"),
-        surface: Color.hex( "#221D19"),
-        surfaceAlt: Color.hex( "#2C251F"),
-        ink: Color.hex( "#F5EDE3"),
-        muted: Color.hex( "#A79B8E"),
-        primary: Color.hex( "#FF7F4D"),
-        primarySoft: Color.hex( "#4A2A1D"),
+        background: Color.hex( "#19201C"),
+        surface: Color.hex( "#222B25"),
+        surfaceAlt: Color.hex( "#2C362E"),
+        ink: Color.hex( "#F2F3EB"),
+        muted: Color.hex( "#B6C0B2"),
+        primary: Color.hex( "#B0C5A3"),
+        primarySoft: Color.hex( "#334437"),
         accent: Color.hex( "#9CC287"),
         accentSoft: Color.hex( "#2E3A26"),
-        border: Color.hex( "#3A3029"),
+        border: Color.hex( "#404C43"),
         danger: Color.hex( "#E2705F"),
         success: Color.hex( "#7FB98B"),
         isDark: true

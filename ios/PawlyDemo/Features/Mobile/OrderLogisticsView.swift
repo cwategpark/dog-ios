@@ -9,49 +9,57 @@ struct OrderLogisticsView: View {
     @State private var busy = false
     @State private var loaded = false
     @State private var error: String?
+    @State private var failedMore = false
+    @State private var offerWebsiteAccount = false
     @State private var lastSynced: Date?
     @State private var loadID = UUID()
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("包裹到哪里了").font(.largeTitle.bold())
-                    Text("查看此账号在网站购买商品的发货与配送信息。")
-                        .foregroundStyle(theme.muted)
+                VStack(alignment: .leading, spacing: 6) {
+                    Label("shop.wagelpaw.com", systemImage: "globe")
+                        .font(.subheadline.weight(.medium)).foregroundStyle(theme.muted)
                     if let lastSynced {
-                        Text("上次同步：\(lastSynced.formatted(date: .abbreviated, time: .shortened))")
+                        Text("上次同步 \(lastSynced.formatted(date: .abbreviated, time: .shortened))")
                             .font(.footnote).foregroundStyle(theme.muted)
                     }
                 }
                 if busy && !loaded {
-                    ProgressView("正在同步物流").frame(maxWidth: .infinity, minHeight: 120)
+                    ProgressView("正在读取订单").frame(maxWidth: .infinity, minHeight: 120)
                 }
                 if let error {
-                    MobileCard {
-                        MobileEmpty(symbol: "shippingbox", title: "物流暂时无法同步", detail: error) {
-                            Task { await load() }
-                        }
+                    MobileEmpty(symbol: "arrow.triangle.2.circlepath", title: "订单暂时无法同步", detail: error) {
+                        Task { await load(more: failedMore) }
                     }.accessibilityIdentifier("logisticsUnavailable")
+                    if offerWebsiteAccount, let account = URL(string: "https://wagelpaw.com/account") {
+                        Link(destination: account) {
+                            Label("前往官网账户", systemImage: "arrow.up.right.square")
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }.accessibilityIdentifier("websiteCustomerAccount")
+                    }
                 }
                 if loaded && orders.isEmpty && error == nil && cursor == nil {
-                    MobileEmpty(symbol: "shippingbox", title: "暂无商品物流",
-                                detail: "此账号当前没有可显示的订单。网站新订单的配送信息会在这里同步。")
+                    MobileEmpty(symbol: "shippingbox", title: "暂无网站订单",
+                                detail: "当前账号还没有可显示的 Wagelpaw 网站订单。")
                         .accessibilityIdentifier("logisticsEmpty")
                 }
-                ForEach(orders) { order in orderCard(order) }
-                if cursor != nil {
+                ForEach(orders) { order in
+                    NavigationLink { orderDetail(order) } label: { orderSummary(order) }
+                        .buttonStyle(.plain).accessibilityIdentifier("logisticsOrder")
+                }
+                if cursor != nil && error == nil {
                     Button { Task { await load(more: true) } } label: {
                         HStack {
                             if busy { ProgressView() }
-                            Text("加载更多物流")
+                            Text("查看更多订单")
                         }.frame(maxWidth: .infinity, minHeight: 48)
                     }.buttonStyle(.bordered).disabled(busy).accessibilityIdentifier("moreLogistics")
                 }
             }.padding(20).frame(maxWidth: 700).frame(maxWidth: .infinity)
-        }.background(theme.background).navigationTitle("商品物流").navigationBarTitleDisplayMode(.inline)
+        }.background(theme.background).navigationTitle("我的订单").navigationBarTitleDisplayMode(.large)
             .toolbar {
-                Button { Task { await load() } } label: { Label("同步物流", systemImage: "arrow.clockwise") }
+                Button { Task { await load() } } label: { Label("刷新订单", systemImage: "arrow.clockwise") }
                     .disabled(busy).accessibilityIdentifier("refreshLogistics")
             }
             .task(id: store.websiteSyncRevision) { await load() }
@@ -61,16 +69,41 @@ struct OrderLogisticsView: View {
             }
     }
 
-    private func orderCard(_ order: LogisticsOrder) -> some View {
+    private func orderSummary(_ order: LogisticsOrder) -> some View {
         MobileCard {
+            VStack(alignment: .leading, spacing: 12) {
+                Label(statusText(order.status), systemImage: "shippingbox")
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(theme.ink)
+                HStack {
+                    Text("订单 \(order.name)").font(.title3.weight(.semibold))
+                    Spacer()
+                    Image(systemName: "chevron.forward").font(.footnote.bold())
+                        .foregroundStyle(theme.muted).accessibilityHidden(true)
+                }
+                if let first = order.items.first {
+                    Text(first.title).font(.body).foregroundStyle(theme.muted).lineLimit(2)
+                }
+                if let date = parsedDate(order.processedAt) {
+                    Text(date, style: .date).font(.footnote).foregroundStyle(theme.muted)
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        }.foregroundStyle(theme.ink)
+    }
+
+    private func orderDetail(_ order: LogisticsOrder) -> some View {
+        ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("订单 \(order.name)").font(.title3.bold())
-                    Label(statusText(order.status), systemImage: "shippingbox")
-                        .font(.body.weight(.semibold))
-                    if let date = parsedDate(order.processedAt) {
-                        Text(date, style: .date).font(.footnote).foregroundStyle(theme.muted)
-                    }
+                Text("订单 \(order.name)").font(.title.bold())
+                Label(statusText(order.status), systemImage: "shippingbox")
+                    .font(.headline).foregroundStyle(theme.ink)
+                if let date = parsedDate(order.processedAt) {
+                    Text("下单于 \(date.formatted(date: .abbreviated, time: .shortened))")
+                        .font(.subheadline).foregroundStyle(theme.muted)
+                }
+                Divider()
+                Text("订单商品").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                if order.items.isEmpty {
+                    Text("网站尚未提供商品明细。").foregroundStyle(theme.muted)
                 }
                 ForEach(Array(order.items.enumerated()), id: \.offset) { _, item in
                     HStack(alignment: .top, spacing: 16) {
@@ -78,12 +111,14 @@ struct OrderLogisticsView: View {
                         Text("× \(item.quantity)").foregroundStyle(theme.muted)
                     }.accessibilityElement(children: .combine)
                 }
+                Divider()
+                Text("配送进度").font(.title3.bold()).accessibilityAddTraits(.isHeader)
                 if order.shipments.isEmpty {
                     Text("暂无运单信息，发货后会在这里更新。")
                         .font(.callout).foregroundStyle(theme.muted)
                 }
                 ForEach(Array(order.shipments.enumerated()), id: \.offset) { index, shipment in
-                    Divider()
+                    if index > 0 { Divider() }
                     VStack(alignment: .leading, spacing: 12) {
                         Text(order.shipments.count > 1 ? "包裹 \(index + 1) · \(statusText(shipment.status))" : statusText(shipment.status))
                             .font(.headline)
@@ -112,17 +147,22 @@ struct OrderLogisticsView: View {
                         }
                     }
                 }
-            }
-        }.accessibilityIdentifier("logisticsOrder")
+            }.frame(maxWidth: 700, alignment: .leading).padding(20).frame(maxWidth: .infinity)
+        }.background(theme.background).foregroundStyle(theme.ink)
+            .navigationTitle("订单详情").navigationBarTitleDisplayMode(.inline)
     }
 
     private func load(more: Bool = false) async {
-        guard (!more || !busy), let client = store.client else { return }
+        guard !more || (!busy && cursor != nil) else { return }
+        guard let client = store.client else {
+            error = "当前无法连接网站订单服务，请稍后重试。"
+            return
+        }
         let operation = UUID()
         loadID = operation
         let generation = client.sessionGeneration
         let pageCursor = more ? cursor : nil
-        busy = true; error = nil
+        busy = true; error = nil; offerWebsiteAccount = false
         defer { if loadID == operation { busy = false } }
         do {
             let page = try await LogisticsService(client: client).orders(cursor: pageCursor)
@@ -138,8 +178,10 @@ struct OrderLogisticsView: View {
         } catch {
             guard loadID == operation, client.sessionGeneration == generation, !Task.isCancelled else { return }
             if !store.handleSessionError(error) {
+                failedMore = more
                 if let api = error as? MobileAPIError,
                    ["logistics_not_configured", "logistics_temporarily_unavailable"].contains(api.code ?? "") {
+                    offerWebsiteAccount = true
                     self.error = "订单物流服务暂不可用，请稍后重试。"
                 } else { self.error = store.friendly(error) }
             }

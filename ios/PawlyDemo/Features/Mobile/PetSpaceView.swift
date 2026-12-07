@@ -1,4 +1,5 @@
 import SwiftUI
+import SafariServices
 
 struct PetSpaceView: View {
     @EnvironmentObject private var store: MobileAppStore
@@ -8,10 +9,15 @@ struct PetSpaceView: View {
     @State private var selectedPet: String?
     @State private var items: [AssetItem] = []
     @State private var cursor: String?
-    @State private var busy = false
+    @State private var busy = true
     @State private var error: String?
+    @State private var paginationFailed = false
+    @State private var petError: String?
+    @State private var hasLoadedPets = false
+    @State private var petLoadID = UUID()
     @State private var filter = "all"
     @State private var opened: AssetItem?
+    @State private var studioIsPresented = false
     @State private var modelRefreshID = UUID()
     @State private var modelTitle = "宠物形象"
     @State private var assetLoadID = UUID()
@@ -31,12 +37,17 @@ struct PetSpaceView: View {
             VStack(alignment: .leading, spacing: 24) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(selectedPet == nil ? "我的宠物与模型" : "你和\(petName)的小家").font(.largeTitle.bold())
-                        Text("与网站同一账号，随时同步。").foregroundStyle(theme.muted)
+                        Text(selectedPet == nil ? "我的宠物与模型" : petName).font(.largeTitle.bold())
+                        Text("Wagelpaw 宠物档案").font(.subheadline).foregroundStyle(theme.muted)
                     }
                     Spacer(minLength: 8)
-                    Image(systemName: "sun.max").font(.title).foregroundStyle(theme.primary)
+                    Image(systemName: "pawprint").font(.title).foregroundStyle(theme.primary)
                         .padding(12).background(theme.primarySoft, in: Circle()).accessibilityHidden(true)
+                }
+                if let petError {
+                    MobileEmpty(symbol: "arrow.clockwise", title: "宠物档案暂时无法同步", detail: petError) {
+                        Task { await reloadPets() }
+                    }
                 }
                 if !pets.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -91,27 +102,29 @@ struct PetSpaceView: View {
                         Text("按你在网站确认的品种展示参考形象。")
                             .font(.footnote).foregroundStyle(theme.muted).padding(.horizontal, 18)
                     }
-                    HStack {
-                        Image(systemName: "hand.draw")
-                        Text("拖动看看它 · 双指缩放").font(.footnote)
-                        Spacer()
-                    }.foregroundStyle(theme.muted).padding(18)
+                    Button { studioIsPresented = true } label: {
+                        HStack {
+                            Label("创建宠物模型", systemImage: "cube")
+                            Spacer()
+                            Image(systemName: "chevron.right").accessibilityHidden(true)
+                        }.font(.body.weight(.semibold)).padding(.horizontal, 18).frame(minHeight: 52)
+                    }.accessibilityHint("打开 Wagelpaw 建模工作室，使用同一邮箱保存模型。")
+                        .accessibilityIdentifier("websitePetStudio")
                 }.background(theme.surfaceAlt, in: RoundedRectangle(cornerRadius: 24))
                     .clipShape(RoundedRectangle(cornerRadius: 24))
                     
-                if pets.isEmpty && !busy {
+                if pets.isEmpty && hasLoadedPets && petError == nil {
                     MobileCard {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("先把网站中的它带过来").font(.headline)
-                            Text("在网站填写宠物资料并验证同一邮箱后，宠物和已保存作品会出现在这里。")
+                            Text("尚无宠物档案").font(.headline)
+                            Text("用同一邮箱在官网保存宠物资料，返回这里即可同步。")
                                 .foregroundStyle(theme.muted)
                         }
                     }
                 }
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("我的照片与模型").font(.title2.bold())
-                        Text("网站已保存的上传照片、商品预览与宠物模型").font(.callout).foregroundStyle(theme.muted)
+                        Text("宠物相册").font(.title2.bold())
                     }
                     Spacer()
                     if busy { ProgressView() }
@@ -123,10 +136,17 @@ struct PetSpaceView: View {
                     Text("模型").tag("model")
                 }.pickerStyle(.segmented)
                     .onChange(of: filter) { _, _ in Task { await reloadAssets() } }
-                MobileErrorText(text: error)
+                if let error {
+                    MobileEmpty(symbol: "photo.stack", title: "作品暂时无法同步", detail: error) {
+                        Task {
+                            if paginationFailed { await loadMore() }
+                            else { await reloadAssets(clearItems: false) }
+                        }
+                    }
+                }
                 if visibleItems.isEmpty && !busy && error == nil && cursor == nil {
-                    MobileEmpty(symbol: "photo.on.rectangle.angled", title: "作品会在这里相遇",
-                                detail: "网站保存到同一邮箱的作品将同步显示。", retry: { Task { await reload() } })
+                    MobileEmpty(symbol: "photo.on.rectangle.angled", title: "暂无已保存的作品",
+                                detail: "在官网工作室保存作品后，回到这里同步。")
                 } else {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), spacing: 14)], spacing: 14) {
                         ForEach(visibleItems) { asset in
@@ -144,7 +164,7 @@ struct PetSpaceView: View {
                         }
                     }
                 }
-                    if cursor != nil {
+                    if cursor != nil && error == nil {
                         Button("加载更多作品") { Task { await loadMore() } }
                             .buttonStyle(.bordered).frame(maxWidth: .infinity, minHeight: 48).disabled(busy)
                     }
@@ -156,37 +176,50 @@ struct PetSpaceView: View {
             .refreshable { await reload() }
             .task(id: store.websiteSyncRevision) { await reload() }
             .onChange(of: scenePhase) { _, phase in
-                if phase == .active { Task { await reload() } }
+                if phase == .active && !studioIsPresented { Task { await reload() } }
             }
             .sheet(item: $opened) { asset in NavigationStack { AssetDetailView(asset: asset) } }
+            .sheet(isPresented: $studioIsPresented, onDismiss: {
+                if store.me != nil { Task { await reload() } }
+            }) {
+                PetStudioBrowser { studioIsPresented = false }
+                    .ignoresSafeArea()
+            }
     }
 
     private func reload() async {
-        guard let homes = store.homes, let assets = store.assets else { return }
+        if hasLoadedPets || petError != nil { modelRefreshID = UUID() }
+        async let petUpdate: Void = reloadPets()
+        async let albumUpdate: Void = reloadAssets(clearItems: false)
+        _ = await (petUpdate, albumUpdate)
+    }
+
+    private func reloadPets() async {
+        guard let homes = store.homes else { return }
         let operation = UUID()
-        assetLoadID = operation
-        busy = true; error = nil
-        defer { if assetLoadID == operation { busy = false } }
+        petLoadID = operation
+        petError = nil
         do {
             let result = try await homes.pets()
-            guard assetLoadID == operation, !Task.isCancelled else { return }
+            guard petLoadID == operation, !Task.isCancelled else { return }
             pets = result.pets
-            if let selectedPet, !pets.contains(where: { $0.petId == selectedPet }) { self.selectedPet = nil }
-            let page = try await assets.list(kind: filter == "all" ? nil : filter, limit: 30, petId: selectedPet)
-            guard assetLoadID == operation, !Task.isCancelled else { return }
-            items = page.items; cursor = page.nextCursor
-            modelRefreshID = UUID()
+            hasLoadedPets = true
+            if let selectedPet, !pets.contains(where: { $0.petId == selectedPet }) {
+                self.selectedPet = nil
+                await reloadAssets()
+            }
         } catch {
-            guard assetLoadID == operation, !Task.isCancelled else { return }
-            if !store.handleSessionError(error) { self.error = store.friendly(error) }
+            guard petLoadID == operation, !Task.isCancelled else { return }
+            if !store.handleSessionError(error) { petError = store.friendly(error) }
         }
     }
-    private func reloadAssets() async {
+    private func reloadAssets(clearItems: Bool = true) async {
         guard let assets = store.assets else { return }
         let operation = UUID()
         assetLoadID = operation
         let petID = selectedPet
-        busy = true; error = nil; items = []; cursor = nil
+        busy = true; error = nil; paginationFailed = false
+        if clearItems { items = []; cursor = nil }
         defer { if assetLoadID == operation { busy = false } }
         do {
             let page = try await assets.list(kind: filter == "all" ? nil : filter, limit: 30, petId: petID)
@@ -211,8 +244,29 @@ struct PetSpaceView: View {
             self.cursor = page.nextCursor
         } catch {
             guard assetLoadID == operation, !Task.isCancelled else { return }
+            paginationFailed = true
             if !store.handleSessionError(error) { self.error = store.friendly(error) }
         }
+    }
+}
+
+private struct PetStudioBrowser: UIViewControllerRepresentable {
+    let onFinish: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onFinish: onFinish) }
+
+    func makeUIViewController(context: Context) -> SFSafariViewController {
+        let controller = SFSafariViewController(url: URL(string: "https://shop.wagelpaw.com/#pet-studio")!)
+        controller.delegate = context.coordinator
+        return controller
+    }
+
+    func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
+
+    final class Coordinator: NSObject, SFSafariViewControllerDelegate {
+        let onFinish: () -> Void
+        init(onFinish: @escaping () -> Void) { self.onFinish = onFinish }
+        func safariViewControllerDidFinish(_ controller: SFSafariViewController) { onFinish() }
     }
 }
 
@@ -254,12 +308,14 @@ struct PrivateAssetThumbnail: View {
                 Image(uiImage: image).resizable().scaledToFill()
                     .frame(width: geometry.size.width, height: geometry.size.height).clipped().accessibilityHidden(true)
             } else if failed {
-                Label("轻点重试", systemImage: "arrow.clockwise").foregroundStyle(theme.muted)
+                Label("打开作品", systemImage: "photo").foregroundStyle(theme.muted)
             } else { ProgressView() }
             }.frame(width: geometry.size.width, height: geometry.size.height).clipped()
         }.accessibilityLabel(assetTitle(asset))
             .task(id: "\(store.sessionID)-\(asset.assetId)") {
                 guard asset.kind != "model" else { return }
+                image = nil
+                failed = false
                 do {
                     guard let data = try await store.assets?.data(for: asset), !Task.isCancelled else { return }
                     image = UIImage(data: data); failed = image == nil

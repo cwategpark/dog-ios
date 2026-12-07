@@ -28,7 +28,7 @@ final class MobileAppStore: ObservableObject {
     var discoveryService: DiscoveryService? { client.map(DiscoveryService.init) }
     var socialProfileService: SocialProfileService? { client.map(SocialProfileService.init) }
 
-    /// The app shell must show the social-profile completion gate until the public nickname
+    /// Social features show the profile completion gate until the public nickname
     /// and an explicitly chosen avatar (default or upload) are saved. This is not a UI-only
     /// check: the server returns `profile_completed=false` for unverified/incomplete callers.
     var needsSocialProfile: Bool {
