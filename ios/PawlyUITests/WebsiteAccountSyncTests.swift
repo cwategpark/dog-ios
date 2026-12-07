@@ -169,10 +169,14 @@ final class WebsiteAccountSyncTests: XCTestCase {
         guard ProcessInfo.processInfo.environment["DOGIOS_RUN_WEBSITE_SYNC_LAYOUT_UI"] == "1" else {
             throw XCTSkip("Optional layout acceptance; enable DOGIOS_RUN_WEBSITE_SYNC_LAYOUT_UI=1")
         }
+        let device = XCUIDevice.shared
+        let previousAppearance = device.appearance
+        device.appearance = .dark
+        defer { device.appearance = previousAppearance }
         let app = try launchFixture("normal", extraArguments: [
-            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
-            "-AppleInterfaceStyle", "Dark"
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"
         ])
+        XCTAssertEqual(device.appearance, .dark)
         app.tabBars.buttons["我的"].tap()
         let entry = element("websiteLogistics", in: app)
         reveal(entry, in: app)
@@ -182,7 +186,7 @@ final class WebsiteAccountSyncTests: XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
         XCTAssertTrue(app.navigationBars["我的订单"].exists)
-        capture("synthetic-logistics-requested-landscape")
+        capture(app.frame.width > app.frame.height ? "synthetic-logistics-landscape" : "synthetic-logistics-portrait")
         let back = app.navigationBars["我的订单"].buttons.element(boundBy: 0)
         XCTAssertTrue(back.isHittable)
         back.tap()
