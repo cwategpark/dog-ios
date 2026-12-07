@@ -20,7 +20,7 @@ struct PetContactsView: View {
                         MobileCard {
                             VStack(alignment: .leading, spacing: 12) {
                                 HStack { PetInitial(name: request.pet?.name ?? "宠友")
-                                    Text(request.pet?.name ?? "新的宠友").font(.headline) }
+                                    Text(request.socialDisplayName ?? request.pet?.name ?? "新的宠友").font(.headline) }
                                 HStack(spacing: 18) {
                                     Button("接受") { Task { await act(request, accept: true) } }
                                         .buttonStyle(.borderedProminent).disabled(busy)
@@ -48,8 +48,10 @@ struct PetContactsView: View {
                             HStack(spacing: 14) {
                                 PetInitial(name: contact.pet?.name ?? "宠友")
                                 VStack(alignment: .leading, spacing: 5) {
-                                    Text(contact.pet?.name ?? "宠友").font(.headline)
-                                    Text("聊聊它们的日常").font(.callout).foregroundStyle(theme.muted)
+                                    Text(contact.socialDisplayName ?? contact.pet?.name ?? "宠友").font(.headline)
+                                    if let petName = contact.pet?.name, contact.socialDisplayName != nil {
+                                        Text(petName).font(.callout).foregroundStyle(theme.muted)
+                                    }
                                 }
                                 Spacer()
                                 Image(systemName: "chevron.right").foregroundStyle(theme.muted)
@@ -61,7 +63,7 @@ struct PetContactsView: View {
                     Text("已发送的申请").font(.headline)
                     ForEach(outgoing) { request in
                         HStack {
-                            Text(request.pet?.name ?? "宠友")
+                            Text(request.socialDisplayName ?? request.pet?.name ?? "宠友")
                             Spacer()
                             Text("等待接受").foregroundStyle(theme.muted)
                         }.font(.callout).padding(.vertical, 10)
@@ -158,7 +160,7 @@ struct PetChatView: View {
                 }
             }.padding(16).background(theme.background)
         }.background(theme.background)
-            .navigationTitle(contact.pet?.name ?? "宠友").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(contact.socialDisplayName ?? contact.pet?.name ?? "宠友").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 Menu {
                     if contact.userPublicRef != nil {

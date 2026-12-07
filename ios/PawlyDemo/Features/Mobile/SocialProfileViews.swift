@@ -10,7 +10,7 @@ struct SocialProfileGateView: View {
 
     var body: some View {
         Group {
-            if store.socialProfileLoading && store.socialProfile == nil {
+            if store.socialProfile == nil && store.socialProfileError == nil {
                 VStack(spacing: 18) {
                     ProgressView().tint(theme.primary)
                     Text("正在准备你的公开资料").font(.headline)
@@ -25,9 +25,6 @@ struct SocialProfileGateView: View {
             }
         }
         .background(theme.background)
-        .task {
-            if store.socialProfile == nil { await store.loadSocialProfile() }
-        }
     }
 }
 
@@ -46,6 +43,7 @@ struct SocialProfileCompletionView: View {
     @State private var initialised = false
     @State private var busy = false
     @State private var error: String?
+    @FocusState private var nameFocused: Bool
 
     private var keys: [String] {
         let values = store.socialProfile?.defaultAvatarKeys ?? []
@@ -77,7 +75,7 @@ struct SocialProfileCompletionView: View {
 
                 HStack(spacing: 16) {
                     SocialAvatarView(profile: store.socialProfile,
-                                     bytes: photoData ?? store.socialAvatarData,
+                                     bytes: selectedDefaultKey == nil ? (photoData ?? store.socialAvatarData) : nil,
                                      defaultKey: selectedDefaultKey)
                         .frame(width: 84, height: 84)
                     VStack(alignment: .leading, spacing: 6) {
@@ -94,6 +92,9 @@ struct SocialProfileCompletionView: View {
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .textFieldStyle(.roundedBorder)
+                            .focused($nameFocused)
+                            .submitLabel(.done)
+                            .onSubmit { nameFocused = false }
                             .frame(minHeight: 44)
                             .accessibilityIdentifier("socialNameInput")
                         Text("\(trimmedName.count)/40 · 昵称不是真实姓名，可随时修改")
@@ -110,6 +111,7 @@ struct SocialProfileCompletionView: View {
                         HStack(spacing: 12) {
                             ForEach(keys, id: \.self) { key in
                                 Button {
+                                    nameFocused = false
                                     selectedDefaultKey = key
                                     photoData = nil
                                     photoItem = nil
@@ -123,6 +125,7 @@ struct SocialProfileCompletionView: View {
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("默认头像 \(key)")
+                                .accessibilityIdentifier("defaultAvatar-\(key)")
                                 .accessibilityAddTraits(selectedDefaultKey == key ? .isSelected : [])
                             }
                         }

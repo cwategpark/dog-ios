@@ -104,8 +104,9 @@ struct NearbyPetsView: View {
         HStack(alignment: .top, spacing: 14) {
             PetInitial(name: item.pet?.name ?? "宠友")
             VStack(alignment: .leading, spacing: 7) {
-                Text(item.pet?.name ?? "附近宠友").font(.headline)
-                Text([item.pet?.breed, distanceLabel(item.distanceBucket)].compactMap { $0 }.joined(separator: " · "))
+                Text(item.socialDisplayName ?? item.pet?.name ?? "附近宠友").font(.headline)
+                Text([item.socialDisplayName == nil ? nil : item.pet?.name,
+                      item.pet?.breed, distanceLabel(item.distanceBucket)].compactMap { $0 }.joined(separator: " · "))
                     .font(.callout).foregroundStyle(theme.muted)
                 Text("先发送联系申请，对方接受后即可聊天。").font(.footnote).foregroundStyle(theme.muted)
                 Button(requested.contains(item.publicRef) ? "申请已发送" : "认识一下") {
@@ -150,7 +151,7 @@ struct NearbyPetsView: View {
         do {
             items = try await service.nearby(radiusKm: radius).items; enabled = true
         } catch {
-            if let api = error as? MobileAPIError, api.isForbidden {
+            if let api = error as? MobileAPIError, api.isForbidden || (api.isConflict && api.code == "discovery_not_enabled") {
                 enabled = false; items = []
             } else if !store.handleSessionError(error) { self.error = store.friendly(error) }
         }
