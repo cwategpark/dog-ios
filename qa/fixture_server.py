@@ -28,6 +28,15 @@ USER_ID, PET_ONE, PET_TWO = "e" * 32, "a" * 32, "b" * 32
 PHOTO_ID, MODEL_ID, TRYON_ID, GENERATED_ID = (digit * 32 for digit in "1234")
 PRIVATE_BASENAME = ".pet-model-ui-token.private.json"
 NOTICE = "ISOLATED UI TEST STUB; all account, pet and shipment records are synthetic."
+AVATAR_KEYS = ["paw", "dog", "cat", "leaf"]
+
+
+def social_profile(name=None, key=None):
+    avatar = {"kind": "default" if key else "none", "default_key": key,
+              "public_key": f"default:{key}" if key else None, "available": bool(key)}
+    missing = [field for field, value in (("display_name", name), ("avatar", key)) if not value]
+    return {"user_id": USER_ID, "display_name": name, "profile_completed": not missing,
+            "missing": missing, "default_avatar_keys": AVATAR_KEYS, "avatar": avatar}
 
 
 def small_png() -> bytes:
@@ -80,7 +89,8 @@ class FixtureState:
         with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
             json.dump(bundle, stream, separators=(",", ":"))
         with self.lock:
-            self.sessions[token] = {"case": case, "created_at": now}
+            profile = social_profile() if case == "incomplete-social" else social_profile("隔离测试家长", "paw")
+            self.sessions[token] = {"case": case, "created_at": now, "profile": profile}
         return {"fixture_path": str(fixture_path), "case": case, "notice": NOTICE}
 
     def session(self, authorization):
@@ -144,12 +154,35 @@ class FixtureHandler(BaseHTTPRequestHandler):
         if parsed.path == "/fixture/reset":
             query = parse_qs(parsed.query, keep_blank_values=True)
             case = query.get("case", ["normal"])
-            if set(query) - {"case"} or len(case) != 1 or case[0] not in {"normal", "empty", "unavailable"}:
+            if set(query) - {"case"} or len(case) != 1 or case[0] not in {"normal", "empty", "unavailable", "incomplete-social"}:
                 return self.send(422, {"detail": "invalid_fixture_case"})
             return self.send(200, self.state.reset(case[0]))
         if parsed.path == "/mobile/v1/auth/logout" and self.state.session(self.headers.get("Authorization")):
             return self.send(204)
         return self.send(404, {"detail": "fixture_route_not_found"})
+
+    def do_PATCH(self):
+        if urlsplit(self.path).path != "/mobile/v1/social-profile":
+            return self.send(404, {"detail": "fixture_route_not_found"})
+        session = self.state.session(self.headers.get("Authorization"))
+        if not session:
+            return self.send(401, {"detail": "mobile_token_invalid_or_expired"})
+        try:
+            patch = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
+        except (ValueError, UnicodeDecodeError):
+            return self.send(422, {"detail": "invalid_social_profile"})
+        if not isinstance(patch, dict) or not patch or patch.keys() - {"display_name", "default_avatar_key"}:
+            return self.send(422, {"detail": "invalid_social_profile"})
+        with self.state.lock:
+            prev = session["profile"]
+            name = patch.get("display_name", prev["display_name"])
+            key = patch.get("default_avatar_key", prev["avatar"]["default_key"])
+            if (("display_name" in patch and (not isinstance(name, str) or not 0 < len(name.strip()) <= 40))
+                    or ("default_avatar_key" in patch and key not in AVATAR_KEYS)):
+                return self.send(422, {"detail": "invalid_social_profile"})
+            profile = social_profile(name.strip() if name else None, key)
+            session["profile"] = profile
+        return self.send(200, profile)
 
     def do_HEAD(self):
         self.do_GET()
@@ -157,6 +190,11 @@ class FixtureHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         parsed = urlsplit(self.path)
         path, query = parsed.path, parse_qs(parsed.query)
+        if path in {"/fixture/published/pages/product-stories", "/fixture/unpublished/", "/fixture/published/"}:
+            body = b"<!doctype html><title>Wagelpaw QA</title><h1>Synthetic website for UI acceptance</h1>"
+            return self.send(200, body, "text/html")
+        if path == "/fixture/unpublished/pages/product-stories":
+            return self.send(404, b"Page not published", "text/html")
         if path == "/fixture/health":
             return self.send(200, {"notice": NOTICE})
         if path == "/public-assets/website-golden-master.glb":
@@ -168,9 +206,7 @@ class FixtureHandler(BaseHTTPRequestHandler):
             return self.send(200, {"user_id": USER_ID, "public_ref": "synthetic_fixture_user", "email": "ui-fixture@example.invalid",
                                    "full_name": "隔离测试账号", "email_verified_at": time.time(), "pets": pets()})
         if path == "/mobile/v1/social-profile":
-            return self.send(200, {"user_id": USER_ID, "display_name": "隔离测试家长", "profile_completed": True,
-                                   "missing": [], "default_avatar_keys": ["paw", "dog", "cat", "leaf"],
-                                   "avatar": {"kind": "default", "default_key": "paw", "public_key": "default:paw", "available": True}})
+            return self.send(200, session["profile"])
         if path == "/mobile/v1/pets":
             return self.send(200, {"pets": pets()})
         if path == "/mobile/v1/pet-home":
@@ -210,6 +246,12 @@ class FixtureHandler(BaseHTTPRequestHandler):
                                    "shipments": shipments}], "next_cursor": None})
         if path == "/mobile/v1/discovery":
             return self.send(200, {"enabled": False})
+        if path == "/mobile/v1/nearby":
+            return self.send(409, {"detail": "discovery_not_enabled"})
+        if path == "/mobile/v1/contacts" and session["case"] == "incomplete-social":
+            return self.send(200, {"items": [{"contact_id": "fixture-social-peer",
+                                  "user_public_ref": "fixture_public_neighbor", "social_display_name": "测试邻居",
+                                  "pet": {"name": "测试宠物"}}]})
         if path in {"/mobile/v1/contacts", "/mobile/v1/contacts/requests", "/mobile/v1/blocks"}:
             return self.send(200, {"items": []})
         return self.send(404, {"detail": "fixture_route_not_found"})

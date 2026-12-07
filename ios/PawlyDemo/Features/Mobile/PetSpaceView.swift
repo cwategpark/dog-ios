@@ -182,7 +182,7 @@ struct PetSpaceView: View {
             .sheet(isPresented: $studioIsPresented, onDismiss: {
                 if store.me != nil { Task { await reload() } }
             }) {
-                PetStudioBrowser { studioIsPresented = false }
+                WebsiteBrowser(url: URL(string: "https://shop.wagelpaw.com/#pet-studio")!) { studioIsPresented = false }
                     .ignoresSafeArea()
             }
     }
@@ -239,8 +239,11 @@ struct PetSpaceView: View {
         do {
             let page = try await assets.list(kind: filter == "all" ? nil : filter, cursor: cursor, limit: 30, petId: petID)
             guard assetLoadID == operation, selectedPet == petID, !Task.isCancelled else { return }
-            let existing = Set(items.map(\.assetId))
-            items += page.items.filter { !existing.contains($0.assetId) }
+            guard page.nextCursor != cursor else {
+                throw MobileAPIError.invalidResponse("作品列表暂时无法继续加载，请重新同步。")
+            }
+            var existing = Set(items.map(\.assetId))
+            items += page.items.filter { existing.insert($0.assetId).inserted }
             self.cursor = page.nextCursor
         } catch {
             guard assetLoadID == operation, !Task.isCancelled else { return }
@@ -250,13 +253,14 @@ struct PetSpaceView: View {
     }
 }
 
-private struct PetStudioBrowser: UIViewControllerRepresentable {
+struct WebsiteBrowser: UIViewControllerRepresentable {
+    let url: URL
     let onFinish: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(onFinish: onFinish) }
 
     func makeUIViewController(context: Context) -> SFSafariViewController {
-        let controller = SFSafariViewController(url: URL(string: "https://shop.wagelpaw.com/#pet-studio")!)
+        let controller = SFSafariViewController(url: url)
         controller.delegate = context.coordinator
         return controller
     }

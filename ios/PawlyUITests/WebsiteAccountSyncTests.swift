@@ -67,18 +67,38 @@ final class WebsiteAccountSyncTests: XCTestCase {
         capture("synthetic-website-logistics-unavailable")
     }
 
+    func testPublishedStoryOpensAndReturnsToAccount() throws {
+        let app = try launchFixture("normal", stories: "published")
+        app.tabBars.buttons["我的"].tap()
+        let stories = app.buttons["websiteProductStories"]
+        reveal(stories, in: app)
+        stories.tap()
+        closeWebsite(in: app)
+        XCTAssertTrue(app.navigationBars["我的"].waitForExistence(timeout: 10))
+        XCTAssertTrue(stories.isHittable)
+    }
+
+    func testUnpublishedStoryOffersWebsiteAndReturnsToAccount() throws {
+        let app = try launchFixture("normal", stories: "unpublished")
+        app.tabBars.buttons["我的"].tap()
+        let stories = app.buttons["websiteProductStories"]
+        reveal(stories, in: app)
+        stories.tap()
+        let alert = app.alerts["商品故事"]
+        XCTAssertTrue(alert.staticTexts["商品故事尚未上线。"].waitForExistence(timeout: 10))
+        alert.buttons["打开 Wagelpaw 官网"].tap()
+        closeWebsite(in: app)
+        XCTAssertTrue(app.navigationBars["我的"].waitForExistence(timeout: 10))
+        XCTAssertTrue(stories.isHittable)
+    }
+
     func testWebsiteStudioOpensAndReturnsToPetProfile() throws {
         let app = try launchFixture("normal")
         let studio = app.buttons["websitePetStudio"]
         reveal(studio, in: app)
         XCTAssertTrue(studio.isHittable)
         studio.tap()
-        let done = app.buttons.matching(NSPredicate(
-            format: "label IN %@ OR identifier == %@",
-            ["Done", "完成", "Close", "关闭"], "Done"
-        )).firstMatch
-        XCTAssertTrue(done.waitForExistence(timeout: 15))
-        done.tap()
+        closeWebsite(in: app)
         XCTAssertTrue(app.tabBars.buttons["订单"].waitForExistence(timeout: 10))
         XCTAssertTrue(studio.exists)
     }
@@ -170,12 +190,22 @@ final class WebsiteAccountSyncTests: XCTestCase {
         assertNoShopping(in: app)
     }
 
-    private func launchFixture(_ name: String, extraArguments: [String] = []) throws -> XCUIApplication {
+    private func closeWebsite(in app: XCUIApplication) {
+        let done = app.buttons.matching(NSPredicate(
+            format: "label IN %@ OR identifier == %@",
+            ["Done", "完成", "Close", "关闭"], "Done"
+        )).firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 15))
+        done.tap()
+    }
+
+    private func launchFixture(_ name: String, extraArguments: [String] = [], stories: String? = nil) throws -> XCUIApplication {
         let fixturePath = try resetFixture(name)
         XCTAssertEqual(URL(fileURLWithPath: fixturePath).lastPathComponent, ".pet-model-ui-token.private.json")
         let app = XCUIApplication()
         app.launchArguments = ["-ui-test-token-fixture"] + extraArguments
         app.launchEnvironment["DOGIOS_API_BASE_URL"] = fixtureOrigin
+        app.launchEnvironment["DOGIOS_UI_TEST_STORIES"] = stories
         app.launchEnvironment["DOGIOS_UI_TEST_TOKEN_FIXTURE_PATH"] = fixturePath
         launchedApp = app
         app.launch()

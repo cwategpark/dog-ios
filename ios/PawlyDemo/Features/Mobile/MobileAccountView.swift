@@ -1,12 +1,19 @@
 import SwiftUI
 
 struct MobileAccountView: View {
-    private static let websiteURL = URL(string: "https://shop.wagelpaw.com/")!
-    private static let productStoriesURL = websiteURL.appending(path: "pages/product-stories")
+    private static var websiteURL: URL {
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("-ui-test-token-fixture"),
+           let scenario = ProcessInfo.processInfo.environment["DOGIOS_UI_TEST_STORIES"],
+           ["published", "unpublished"].contains(scenario) {
+            return URL(string: "http://127.0.0.1:18786/fixture/\(scenario)/")!
+        }
+        #endif
+        return URL(string: "https://shop.wagelpaw.com/")!
+    }
 
     @EnvironmentObject private var store: MobileAppStore
     @Environment(\.pawly) private var theme
-    @Environment(\.openURL) private var openURL
     @State private var error: String?
     @State private var signingOut = false
     @State private var showSignout = false
@@ -16,6 +23,7 @@ struct MobileAccountView: View {
     @State private var checkingStories = false
     @State private var showStoriesAlert = false
     @State private var storiesMessage = ""
+    @State private var websitePage: AccountWebsitePage?
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
@@ -70,7 +78,7 @@ struct MobileAccountView: View {
                     }
                 }.buttonStyle(.plain).accessibilityIdentifier("websiteLogistics")
                 Button {
-                    Task { await openProductStories() }
+                    checkingStories = true
                 } label: {
                     MobileCard {
                         HStack(spacing: 14) {
@@ -116,16 +124,22 @@ struct MobileAccountView: View {
                 Button("退出登录", role: .destructive) { Task { signingOut = true; await store.logout(); signingOut = false } }.accessibilityIdentifier("confirmLogout")
             }
             .alert("商品故事", isPresented: $showStoriesAlert) {
-                Button("打开 Wagelpaw 官网") { openURL(Self.websiteURL) }
+                Button("打开 Wagelpaw 官网") { websitePage = .home }
                 Button("关闭", role: .cancel) {}
             } message: {
                 Text(storiesMessage)
             }
+            .task(id: checkingStories) {
+                if checkingStories { await openProductStories() }
+            }
+            .sheet(item: $websitePage) { page in
+                WebsiteBrowser(url: page == .home ? Self.websiteURL : Self.websiteURL.appending(path: "pages/product-stories")) {
+                    websitePage = nil
+                }.ignoresSafeArea()
+            }
     }
 
     private func openProductStories() async {
-        guard !checkingStories else { return }
-        checkingStories = true
         defer { checkingStories = false }
 
         let configuration = URLSessionConfiguration.ephemeral
@@ -137,16 +151,16 @@ struct MobileAccountView: View {
         let session = URLSession(configuration: configuration)
         defer { session.finishTasksAndInvalidate() }
 
-        var request = URLRequest(url: Self.productStoriesURL, cachePolicy: .reloadIgnoringLocalCacheData)
+        let storiesURL = Self.websiteURL.appending(path: "pages/product-stories")
+        var request = URLRequest(url: storiesURL, cachePolicy: .reloadIgnoringLocalCacheData)
         request.httpMethod = "HEAD"
         let unavailable = "暂时无法打开商品故事，请稍后重试。"
         do {
             let (_, response) = try await session.data(for: request)
-            if let response = response as? HTTPURLResponse, response.url == Self.productStoriesURL {
+            guard !Task.isCancelled else { return }
+            if let response = response as? HTTPURLResponse, response.url == storiesURL {
                 if response.statusCode == 200, response.mimeType == "text/html" {
-                    openURL(Self.productStoriesURL) { accepted in
-                        if !accepted { showStoriesMessage(unavailable) }
-                    }
+                    websitePage = .stories
                     return
                 }
                 if response.statusCode == 404 {
@@ -180,6 +194,10 @@ struct MobileAccountView: View {
 }
 
 private enum AccountDestination: Hashable { case logistics }
+private enum AccountWebsitePage: Int, Identifiable {
+    case home, stories
+    var id: Self { self }
+}
 
 struct MobileBlocksView: View {
     @EnvironmentObject private var store: MobileAppStore
