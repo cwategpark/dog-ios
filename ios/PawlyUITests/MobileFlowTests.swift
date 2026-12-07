@@ -51,7 +51,10 @@ final class MobileFlowTests: XCTestCase {
     func testRealBackendFlow() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchEnvironment["DOGIOS_API_BASE_URL"] = "http://127.0.0.1:18788"
+        let origin = ProcessInfo.processInfo.environment["DOGIOS_UI_TEST_API_ORIGIN"] ?? "http://127.0.0.1:18766"
+        let url = try XCTUnwrap(URL(string: origin))
+        XCTAssertTrue(["127.0.0.1", "localhost", "::1"].contains(url.host ?? ""), "Use the local UI acceptance backend")
+        app.launchEnvironment["DOGIOS_API_BASE_URL"] = origin
         app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-ui-test-reset-session"]
         app.launch()
         login("ios-ui-owner@example.test", in: app)
